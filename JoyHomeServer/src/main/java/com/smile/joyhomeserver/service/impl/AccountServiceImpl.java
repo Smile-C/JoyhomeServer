@@ -3,12 +3,15 @@ package com.smile.joyhomeserver.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.smile.joyhomeserver.common.BusinessException;
+import com.smile.joyhomeserver.dto.LoginRequest;
 import com.smile.joyhomeserver.dto.RegisterRequest;
 import com.smile.joyhomeserver.entity.Account;
 import com.smile.joyhomeserver.entity.User;
 import com.smile.joyhomeserver.mapper.AccountMapper;
 import com.smile.joyhomeserver.service.AccountService;
+import com.smile.joyhomeserver.service.JwtService;
 import com.smile.joyhomeserver.service.UserService;
+import io.jsonwebtoken.JwtException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +23,12 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
 
+    private final JwtService jwtService;
+
     private final UserService userService;
 
-    public AccountServiceImpl(UserService userService) {
+    public AccountServiceImpl(JwtService jwtService, UserService userService) {
+        this.jwtService = jwtService;
         this.userService = userService;
     }
 
@@ -82,6 +88,67 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
         } catch (DuplicateKeyException e) {
             throw new BusinessException(400, "手机号已注册");
         }
+    }
+
+    @Override
+    public String login(LoginRequest request) {
+        String phone = request.getPhone() == null ? "" : request.getPhone().trim();
+        String password = request.getPassword();
+
+        if (phone.isEmpty() || password == null || password.isEmpty()) {
+            throw new BusinessException(400, "手机号或密码错误");
+        }
+
+        Account account = getOne(Wrappers.<Account>lambdaQuery().eq(Account::getPhone, phone));
+        if (account == null || !password.equals(account.getPassword())) {
+            throw new BusinessException(400, "手机号或密码错误");
+        }
+
+        return jwtService.generateToken(account);
+    }
+
+    @Override
+    public User getCurrentUser(String token) {
+        JwtService.TokenPayload payload;
+        try {
+            payload = jwtService.parseToken(token);
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new BusinessException(401, "token 无效或已过期");
+        }
+
+        Account account = getById(payload.accountId());
+        if (account == null) {
+            throw new BusinessException(401, "账号不存在");
+        }
+
+        int currentVersion = account.getTokenVersion() == null ? 0 : account.getTokenVersion();
+        if (payload.version() != currentVersion) {
+            throw new BusinessException(401, "token 已失效，请重新登录");
+        }
+
+        if (account.getUserId() == null) {
+            return null;
+        }
+        return userService.getById(account.getUserId());
+    }
+
+    @Override
+    public void logout(String token) {
+        JwtService.TokenPayload payload;
+        try {
+            payload = jwtService.parseToken(token);
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new BusinessException(401, "token 无效或已过期");
+        }
+
+        Account account = getById(payload.accountId());
+        if (account == null) {
+            throw new BusinessException(401, "账号不存在");
+        }
+
+        update(Wrappers.<Account>lambdaUpdate()
+                .eq(Account::getId, account.getId())
+                .setSql("token_version = token_version + 1"));
     }
 
     private String trimToNull(String value) {

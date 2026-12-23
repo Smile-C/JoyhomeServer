@@ -34,6 +34,11 @@ public class Account {
     private Long userId;
 
     /**
+     * token 版本号，退出登录时递增，使旧 token 失效。
+     */
+    private Integer tokenVersion;
+
+    /**
      * 创建时间，由数据库默认值填充。
      */
     private LocalDateTime createTime;
@@ -73,6 +78,14 @@ public class Account {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Integer getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void setTokenVersion(Integer tokenVersion) {
+        this.tokenVersion = tokenVersion;
     }
 
     public LocalDateTime getCreateTime() {
