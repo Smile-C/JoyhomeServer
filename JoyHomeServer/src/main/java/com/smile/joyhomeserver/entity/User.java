@@ -34,6 +34,11 @@ public class User {
     private String phone;
 
     /**
+     * 头像 URL，注册时不填写，登录后可修改。
+     */
+    private String avatar;
+
+    /**
      * 出生年月日时分。
      */
     private LocalDateTime birthTime;
@@ -88,6 +93,14 @@ public class User {
 
     public void setPhone(String phone) {
         this.phone = phone;
+    }
+
+    public String getAvatar() {
+        return avatar;
+    }
+
+    public void setAvatar(String avatar) {
+        this.avatar = avatar;
     }
 
     public LocalDateTime getBirthTime() {

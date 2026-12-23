@@ -1,0 +1,60 @@
+-- MySQL dump 10.13  Distrib 26.7.0, for macos26.6 (arm64)
+--
+-- Host: localhost    Database: JoyHome
+-- ------------------------------------------------------
+-- Server version	26.7.0
+
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+/*!50503 SET NAMES utf8mb4 */;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+/*!40103 SET TIME_ZONE='+00:00' */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+
+--
+-- Table structure for table `user`
+--
+
+DROP TABLE IF EXISTS `user`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '姓名',
+  `gender` tinyint NOT NULL DEFAULT '0' COMMENT '性别：0-未知，1-男，2-女',
+  `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '手机号',
+  `avatar` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '头像URL',
+  `birth_time` datetime DEFAULT NULL COMMENT '出生年月日时分',
+  `relation` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '家庭关系，如父亲/母亲/儿子/女儿',
+  `remark` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_phone` (`phone`)
+) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='家庭成员基本信息表';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `user`
+--
+
+LOCK TABLES `user` WRITE;
+/*!40000 ALTER TABLE `user` DISABLE KEYS */;
+INSERT INTO `user` VALUES (1,'张伟',1,'13800001111',NULL,'1985-03-12 07:45:00','父亲','家庭管理员','2026-12-22 17:48:25','2026-12-22 17:48:25'),(2,'李娜',2,'13900002222',NULL,'1987-08-23 14:20:00','母亲',NULL,'2026-12-22 17:48:25','2026-12-22 17:48:25'),(3,'张小明',1,'13700003333',NULL,'2012-06-01 09:05:00','儿子','在读小学','2026-12-22 17:48:25','2026-12-22 17:48:25'),(4,'张小雨',2,NULL,NULL,'2016-11-18 22:40:00','女儿','在读幼儿园','2026-12-22 17:48:25','2026-12-22 17:48:25'),(5,'张建国',1,'13600004444',NULL,'1958-01-30 05:15:00','爷爷',NULL,'2026-12-22 17:48:25','2026-12-22 17:48:25'),(6,'王秀英',2,NULL,NULL,'1960-09-09 16:50:00','奶奶','喜欢跳广场舞','2026-12-22 17:48:25','2026-12-22 17:48:25'),(19,'赵冀川',1,'17315386765',NULL,'2001-05-10 07:45:00','儿子','家庭管理员','2026-12-23 11:00:21','2026-12-23 11:00:21'),(20,'测试用户',1,'13800001111',NULL,NULL,NULL,NULL,'2026-12-23 11:11:44','2026-12-23 11:11:44');
+/*!40000 ALTER TABLE `user` ENABLE KEYS */;
+UNLOCK TABLES;
+/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
+
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
+/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
+/*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
+/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+
+-- Dump completed on 2026-12-23 11:12:47
