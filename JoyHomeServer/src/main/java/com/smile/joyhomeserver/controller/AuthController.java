@@ -1,11 +1,13 @@
 package com.smile.joyhomeserver.controller;
 
-import com.smile.joyhomeserver.common.BusinessException;
+import com.smile.joyhomeserver.common.AuthHeader;
 import com.smile.joyhomeserver.common.Result;
 import com.smile.joyhomeserver.dto.LoginRequest;
 import com.smile.joyhomeserver.dto.RegisterRequest;
 import com.smile.joyhomeserver.entity.User;
 import com.smile.joyhomeserver.service.AccountService;
+import com.smile.joyhomeserver.service.PresenceService;
+import com.smile.joyhomeserver.websocket.PresenceWebSocketHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,8 +21,15 @@ public class AuthController {
 
     private final AccountService accountService;
 
-    public AuthController(AccountService accountService) {
+    private final PresenceService presenceService;
+
+    private final PresenceWebSocketHandler presenceWebSocketHandler;
+
+    public AuthController(AccountService accountService, PresenceService presenceService,
+                          PresenceWebSocketHandler presenceWebSocketHandler) {
         this.accountService = accountService;
+        this.presenceService = presenceService;
+        this.presenceWebSocketHandler = presenceWebSocketHandler;
     }
 
     /**
@@ -45,7 +54,7 @@ public class AuthController {
      */
     @GetMapping("/me")
     public Result<User> me(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        String token = extractToken(authorization);
+        String token = AuthHeader.extractBearer(authorization);
         return Result.success(accountService.getCurrentUser(token));
     }
 
@@ -54,18 +63,13 @@ public class AuthController {
      */
     @PostMapping("/logout")
     public Result<Void> logout(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        accountService.logout(extractToken(authorization));
+        Long userId = accountService.logout(AuthHeader.extractBearer(authorization));
+        // 退出后该账号所有设备的 token 都已失效，在线状态和长连接一并清除。
+        if (userId != null) {
+            presenceWebSocketHandler.closeUserSessions(userId);
+            presenceService.offlineAll(userId);
+            presenceWebSocketHandler.broadcastSnapshot();
+        }
         return Result.success(null);
-    }
-
-    private String extractToken(String authorization) {
-        if (authorization == null || !authorization.startsWith("Bearer ")) {
-            throw new BusinessException(401, "未登录或 token 缺失");
-        }
-        String token = authorization.substring(7).trim();
-        if (token.isEmpty()) {
-            throw new BusinessException(401, "未登录或 token 缺失");
-        }
-        return token;
     }
 }

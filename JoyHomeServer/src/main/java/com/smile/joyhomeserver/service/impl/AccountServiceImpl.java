@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.smile.joyhomeserver.common.BusinessException;
 import com.smile.joyhomeserver.dto.LoginRequest;
 import com.smile.joyhomeserver.dto.RegisterRequest;
+import com.smile.joyhomeserver.dto.UpdateUserRequest;
 import com.smile.joyhomeserver.entity.Account;
 import com.smile.joyhomeserver.entity.User;
 import com.smile.joyhomeserver.mapper.AccountMapper;
@@ -109,23 +110,7 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
 
     @Override
     public User getCurrentUser(String token) {
-        JwtService.TokenPayload payload;
-        try {
-            payload = jwtService.parseToken(token);
-        } catch (JwtException | IllegalArgumentException e) {
-            throw new BusinessException(401, "token 无效或已过期");
-        }
-
-        Account account = getById(payload.accountId());
-        if (account == null) {
-            throw new BusinessException(401, "账号不存在");
-        }
-
-        int currentVersion = account.getTokenVersion() == null ? 0 : account.getTokenVersion();
-        if (payload.version() != currentVersion) {
-            throw new BusinessException(401, "token 已失效，请重新登录");
-        }
-
+        Account account = requireAccount(token, true);
         if (account.getUserId() == null) {
             return null;
         }
@@ -133,7 +118,27 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
     }
 
     @Override
-    public void logout(String token) {
+    public Long getCurrentUserId(String token) {
+        Account account = requireAccount(token, true);
+        if (account.getUserId() == null) {
+            throw new BusinessException(400, "账号未关联家庭成员");
+        }
+        return account.getUserId();
+    }
+
+    @Override
+    public Long logout(String token) {        // 退出接口不校验版本号：已失效的 token 再次退出不报错，版本继续递增。
+        Account account = requireAccount(token, false);
+        update(Wrappers.<Account>lambdaUpdate()
+                .eq(Account::getId, account.getId())
+                .setSql("token_version = token_version + 1"));
+        return account.getUserId();
+    }
+
+    /**
+     * 解析 token 并取出账号；verifyTokenVersion 为 true 时校验版本（退出登录后旧 token 失效）。
+     */
+    private Account requireAccount(String token, boolean verifyTokenVersion) {
         JwtService.TokenPayload payload;
         try {
             payload = jwtService.parseToken(token);
@@ -146,9 +151,13 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
             throw new BusinessException(401, "账号不存在");
         }
 
-        update(Wrappers.<Account>lambdaUpdate()
-                .eq(Account::getId, account.getId())
-                .setSql("token_version = token_version + 1"));
+        if (verifyTokenVersion) {
+            int currentVersion = account.getTokenVersion() == null ? 0 : account.getTokenVersion();
+            if (payload.version() != currentVersion) {
+                throw new BusinessException(401, "token 已失效，请重新登录");
+            }
+        }
+        return account;
     }
 
     private String trimToNull(String value) {

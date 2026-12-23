@@ -1,13 +1,13 @@
 # JoyHomeServer 接口文档
 
-- 版本：v1.7（2026-12-23）
+- 版本：v1.9（2026-12-23）
 - 服务名称：JoyHomeServer
 - 默认端口：`8080`（本地调试也可用 `18081`）
 - Base URL（本地）：`http://127.0.0.1:8080`
 - Base URL（远程，示例）：`http://<服务器IP>:8080`
 - 请求/响应数据格式：JSON（`Content-Type: application/json`）
 - 字符编码：UTF-8
-- 注册、登录、成员列表接口无需登录；`/api/auth/me` 和 `/api/auth/logout` 需要 `Authorization: Bearer <token>`；其余接口暂未做全局鉴权
+- 注册、登录、成员列表接口无需登录；`/api/auth/me`、`/api/auth/logout`、在线状态 HTTP 接口和 WebSocket 握手都需要 `Authorization: Bearer <token>`；其余接口暂未做全局鉴权
 
 ---
 
@@ -20,6 +20,9 @@
 | 3 | GET | `/api/auth/me` | 用 JWT 获取当前用户资料 | 是（Bearer token） | 无 | `User` |
 | 4 | POST | `/api/auth/logout` | 退出登录，使当前账号所有 token 失效 | 是（Bearer token） | 无 | `null` |
 | 5 | GET | `/api/users` | 获取所有家庭成员信息 | 否 | 无 | `User[]` |
+| 6 | POST | `/api/presence/heartbeat` | 上报在线心跳，返回当前在线成员 ID 列表（兼容/调试用） | 是（Bearer token） | JSON | `PresenceSnapshot` |
+| 7 | POST | `/api/presence/offline` | 主动下线（兼容/调试用） | 是（Bearer token） | JSON | `null` |
+| 8 | WS | `/api/presence/ws` | 在线状态长连接，实时推送在线成员变化（客户端主用） | 是（握手 Bearer token） | 文本消息 | 文本消息 |
 
 ---
 
@@ -332,6 +335,7 @@ POST /api/auth/logout
 
 - 服务端通过 token 版本号实现退出：退出后旧 token 立即失效；
 - 同一账号**所有设备**上的 token 都会失效；如需只让当前设备退出，需要改用 Redis/数据库 token 黑名单方案；
+- 退出登录会同时清除该成员的在线状态（所有设备立即显示离线）；
 - 对已失效版本的 token 再次调用退出接口不会报错，版本号会继续递增。
 
 ---
@@ -416,6 +420,191 @@ GET /api/users
 
 ---
 
+### 6. 上报在线心跳
+
+**接口地址**
+
+```
+POST /api/presence/heartbeat
+```
+
+**功能说明**
+
+客户端处于前台时定时调用（建议每 15 秒一次）。服务端记录「成员 + 设备」的最后心跳时间，并返回当前在线成员 ID 列表。客户端不需要再单独轮询成员列表来获取在线状态。
+
+**请求头**
+
+| 名称 | 是否必填 | 值 |
+|---|---|---|
+| Content-Type | 是 | `application/json` |
+| Authorization | 是 | `Bearer <token>` |
+
+**请求参数（Body）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| deviceId | string | 否 | 客户端设备标识（建议 UUID，首次启动生成并持久化）。同账号多设备时用于区分心跳来源；为空时按 `unknown` 处理 |
+
+**请求示例**
+
+```json
+{
+  "deviceId": "0b0f6c2e-3d4a-4a8b-9c1d-2e3f4a5b6c7d"
+}
+```
+
+**成功响应**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "onlineUserIds": [1, 3],
+    "timeoutSeconds": 45
+  }
+}
+```
+
+**响应字段说明**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| onlineUserIds | long[] | 当前在线成员 ID 列表（与 `GET /api/users` 的 `id` 对应），按 ID 升序 |
+| timeoutSeconds | long | 服务端判定离线的超时秒数，默认 45 |
+
+**失败响应**
+
+| 场景 | code | message |
+|---|---|---|
+| 缺少 Authorization 或不是 `Bearer ` 开头 | 401 | 未登录或 token 缺失 |
+| token 无效、过期或已退出 | 401 | token 无效或已过期 / token 已失效，请重新登录 |
+| 账号未关联家庭成员 | 400 | 账号未关联家庭成员 |
+
+**业务说明**
+
+- 在线状态保存在服务端内存中（`userId + deviceId → 最后心跳时间`）；
+- 超过 `app.presence.timeout-seconds`（默认 45 秒，可用环境变量 `PRESENCE_TIMEOUT_SECONDS` 调整）没有心跳即视为离线；
+- 同一账号允许多台设备同时在线，任一台有心跳即显示在线；
+- 服务重启后内存状态清空，客户端下一次心跳会自动恢复，无需额外处理；
+- 当前为单实例内存实现，多实例部署时应改为 Redis 等共享存储。
+
+---
+
+### 7. 主动下线
+
+**接口地址**
+
+```
+POST /api/presence/offline
+```
+
+**功能说明**
+
+App 切到后台、锁屏或退出登录时调用，立即移除当前设备的心跳记录，让其他成员尽快看到离线状态。系统杀进程、断网等无法调用该接口的情况，由心跳超时（默认 45 秒）兜底。
+
+**请求头**
+
+| 名称 | 是否必填 | 值 |
+|---|---|---|
+| Content-Type | 是 | `application/json` |
+| Authorization | 是 | `Bearer <token>` |
+
+**请求参数（Body）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| deviceId | string | 否 | 与心跳使用相同的设备标识；为空时按 `unknown` 处理 |
+
+**成功响应**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": null
+}
+```
+
+**失败响应**
+
+| 场景 | code | message |
+|---|---|---|
+| 缺少 Authorization 或不是 `Bearer ` 开头 | 401 | 未登录或 token 缺失 |
+| token 无效、过期或已退出 | 401 | token 无效或已过期 / token 已失效，请重新登录 |
+| 账号未关联家庭成员 | 400 | 账号未关联家庭成员 |
+
+**说明**
+
+- 只移除当前 `deviceId` 的心跳，不会让同账号其它设备下线；
+- 重复调用不报错。
+
+---
+
+### 8. 在线状态长连接（WebSocket）
+
+**接口地址**
+
+```
+ws://<服务器IP>:8080/api/presence/ws?deviceId=<uuid>
+wss://<服务器IP>:8080/api/presence/ws?deviceId=<uuid>   （HTTPS 部署时）
+```
+
+**握手请求头**
+
+| 名称 | 是否必填 | 值 |
+|---|---|---|
+| Authorization | 是 | `Bearer <token>` |
+| Upgrade | 是 | `websocket`（由 WebSocket 客户端/库自动添加） |
+
+**功能说明**
+
+客户端进入前台时建立连接，连接建立即视为在线；连接断开即离线。服务端在线集合发生变化时，会立即向所有连接推送最新列表，客户端不需要轮询。
+
+**连接参数**
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| deviceId | string | 否 | 本机设备标识，同账号多设备时用于区分；为空按 `unknown` 处理 |
+
+**客户端 → 服务端消息**
+
+| 消息 | 频率 | 说明 |
+|---|---|---|
+| `ping` | 每 2 秒一次 | 应用层心跳；服务端 4 秒收不到 ping 会关闭连接并广播离线 |
+| `offline` | 切后台 / 退出登录时 | 立即下线当前设备并关闭连接 |
+
+**服务端 → 客户端消息**
+
+在线集合变化时推送完整快照：
+
+```json
+{
+  "onlineUserIds": [1, 3]
+}
+```
+
+**连接生命周期**
+
+| 场景 | 服务端行为 |
+|---|---|
+| 握手成功 | 记录该设备在线，立即推送当前在线列表，并广播给其它连接 |
+| 收到 `ping` | 刷新该连接的最后活跃时间 |
+| 收到 `offline` | 移除该设备并广播，然后关闭连接 |
+| 连接关闭 / 异常 | 移除该设备并广播 |
+| 连续 4 秒没收到 `ping` | 视为异常断开，关闭连接（关闭码 4000）并广播 |
+| 退出登录 | 服务端主动关闭该账号所有连接（关闭码 4001），并清除在线状态 |
+| token 无效 / 已退出 | 握手返回 HTTP 401，连接建立失败 |
+
+**说明**
+
+- 在线状态由连接本身 + 应用层 ping 维护，客户端无需再调用 `/api/presence/heartbeat`；
+- HTTP 心跳/下线接口保留，方便 curl 调试或其它客户端兼容，状态变化同样会广播给 WebSocket 客户端；
+- 服务端每 500ms 扫描一次超时连接；
+- 在线状态仍为单实例内存实现，多实例部署需要 Redis 等共享广播。
+
+---
+
 ## 四、数据模型附录
 
 ### Account（账号表 `account`，不直接对外返回）
@@ -482,6 +671,24 @@ curl -X POST http://127.0.0.1:8080/api/auth/logout \
 curl http://127.0.0.1:8080/api/users
 ```
 
+### 上报在线心跳（curl）
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/presence/heartbeat \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <登录返回的 token>' \
+  -d '{"deviceId":"test-device-1"}'
+```
+
+### 主动下线（curl）
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/presence/offline \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <登录返回的 token>' \
+  -d '{"deviceId":"test-device-1"}'
+```
+
 ### Postman / Apifox 配置
 
 1. Method：`POST`
@@ -509,8 +716,9 @@ curl http://127.0.0.1:8080/api/users
 
 - 资料编辑（修改姓名、性别、出生时间等）；
 - 头像修改接口（`user` 表已有 `avatar` 字段，用户登录后可修改，接口待实现）；
-- 全局 JWT 鉴权拦截器（目前仅 `/api/auth/me` 校验 token，其他接口未强制）；
-- 家庭成员的增删改、分页查询。
+- 全局 JWT 鉴权拦截器（目前 `/api/auth/me`、`/api/auth/logout` 和在线状态接口校验 token，其他接口未强制）；
+- 家庭成员的增删改、分页查询；
+- 多实例部署下的在线状态共享/广播（当前为单实例内存 + 本地 WebSocket 连接）。
 
 ---
 
@@ -530,7 +738,11 @@ A：只返回 `code=200, message=success, data=null`。注册接口不返回 tok
 
 **Q：登录返回的 token 怎么用？**
 
-A：登录成功后拿到 `data`（token 字符串），后续请求放到请求头：`Authorization: Bearer <token>`。目前 `/api/auth/me` 会校验 token；其他接口暂未强制校验。
+A：登录成功后拿到 `data`（token 字符串），后续请求放到请求头：`Authorization: Bearer <token>`。目前 `/api/auth/me`、`/api/auth/logout`、`/api/presence/*` 以及 WebSocket 握手都会校验 token；其它接口暂未强制校验。
+
+**Q：在线状态怎么判定？**
+
+A：App 进入前台时与服务端建立 WebSocket 长连接（`/api/presence/ws`），连接建立即在线，断开即离线；服务端在集合变化时立即推送。客户端每 2 秒发送一次 `ping`，服务端 4 秒收不到就判定异常断开（覆盖强杀、断网），并广播给其他客户端。切后台/退出登录会主动发送 `offline` 并关闭连接，通常 1~2 秒内所有人可见。「在线」与 token 是否有效无关，token 只用于识别当前成员身份。
 
 **Q：token 有效期多久？**
 
