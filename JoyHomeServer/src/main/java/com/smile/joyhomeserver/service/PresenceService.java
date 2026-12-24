@@ -25,7 +25,7 @@ public class PresenceService {
 
     private final long timeoutSeconds;
 
-    public PresenceService(@Value("${app.presence.timeout-seconds:45}") long timeoutSeconds) {
+    public PresenceService(@Value("${app.presence.timeout-seconds:5}") long timeoutSeconds) {
         this.timeoutSeconds = timeoutSeconds;
     }
 
@@ -48,7 +48,7 @@ public class PresenceService {
     }
 
     /**
-     * 清除该成员所有设备的心跳记录（退出登录时使用，token 已全部失效）。
+     * 清除该成员所有设备的心跳记录（登录切换或退出登录时使用，token 已全部失效）。
      */
     public void offlineAll(long userId) {
         lastSeenByDevice.remove(userId);

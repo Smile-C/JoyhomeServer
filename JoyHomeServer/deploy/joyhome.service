@@ -1,0 +1,27 @@
+[Unit]
+Description=JoyHomeServer
+After=network-online.target mysqld.service mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=joyhome
+Group=joyhome
+WorkingDirectory=/opt/joyhome
+EnvironmentFile=/opt/joyhome/joyhome.env
+ExecStart=/usr/bin/java -Xms256m -Xmx512m -jar /opt/joyhome/JoyHomeServer.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=5
+
+# 标准输出进 journalctl
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=joyhome
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -34,7 +34,7 @@ public class Account {
     private Long userId;
 
     /**
-     * token 版本号，退出登录时递增，使旧 token 失效。
+     * token 版本号，每次登录或退出登录时递增，使旧 token 失效。
      */
     private Integer tokenVersion;
 

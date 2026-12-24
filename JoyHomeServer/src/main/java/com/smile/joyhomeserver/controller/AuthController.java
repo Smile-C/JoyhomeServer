@@ -46,7 +46,15 @@ public class AuthController {
      */
     @PostMapping("/login")
     public Result<String> login(@RequestBody LoginRequest request) {
-        return Result.success(accountService.login(request));
+        String token = accountService.login(request);
+        // 新登录会淘汰旧 token，同时清理旧设备的在线连接和状态。
+        User user = accountService.getCurrentUser(token);
+        if (user != null) {
+            presenceWebSocketHandler.closeUserSessions(user.getId());
+            presenceService.offlineAll(user.getId());
+            presenceWebSocketHandler.broadcastSnapshot();
+        }
+        return Result.success(token);
     }
 
     /**

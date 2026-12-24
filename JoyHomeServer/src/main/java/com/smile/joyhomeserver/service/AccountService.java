@@ -15,7 +15,7 @@ public interface AccountService extends IService<Account> {
     void register(RegisterRequest request);
 
     /**
-     * 手机号 + 密码登录，成功时返回 JWT 字符串。
+     * 手机号 + 密码登录，成功时使旧 token 失效并返回新的 JWT 字符串。
      */
     String login(LoginRequest request);
 

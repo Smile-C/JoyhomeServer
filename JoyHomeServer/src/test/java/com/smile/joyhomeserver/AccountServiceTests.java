@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.smile.joyhomeserver.common.BusinessException;
 import com.smile.joyhomeserver.dto.LoginRequest;
 import com.smile.joyhomeserver.dto.RegisterRequest;
+import com.smile.joyhomeserver.dto.UpdateUserRequest;
 import com.smile.joyhomeserver.entity.Account;
 import com.smile.joyhomeserver.entity.User;
 import com.smile.joyhomeserver.service.AccountService;
@@ -167,6 +168,93 @@ class AccountServiceTests {
 
         assertNotNull(newToken);
         assertNotNull(accountService.getCurrentUser(newToken));
+    }
+
+    @Test
+    void updateCurrentUserChangesProfile() {
+        accountService.register(request("13900020001", "secret123"));
+        String token = accountService.login(loginRequest("13900020001", "secret123"));
+
+        UpdateUserRequest update = updateRequest("新名字", 2);
+        update.setAvatar("https://example.com/avatar.png");
+        update.setBirthTime(LocalDateTime.of(1990, 1, 2, 3, 4));
+        update.setRelation("母亲");
+        update.setRemark("修改后的备注");
+
+        User updated = accountService.updateCurrentUser(token, update);
+
+        assertNotNull(updated);
+        assertEquals("新名字", updated.getName());
+        assertEquals(2, updated.getGender());
+        assertEquals("https://example.com/avatar.png", updated.getAvatar());
+        assertEquals(LocalDateTime.of(1990, 1, 2, 3, 4), updated.getBirthTime());
+        assertEquals("母亲", updated.getRelation());
+        assertEquals("修改后的备注", updated.getRemark());
+        // 手机号属于账号身份，资料修改不会改动它。
+        assertEquals("13900020001", updated.getPhone());
+
+        User reloaded = userService.getById(updated.getId());
+        assertEquals("新名字", reloaded.getName());
+        assertEquals("https://example.com/avatar.png", reloaded.getAvatar());
+    }
+
+    @Test
+    void updateCurrentUserClearsOptionalFields() {
+        accountService.register(request("13900020002", "secret123"));
+        String token = accountService.login(loginRequest("13900020002", "secret123"));
+        UpdateUserRequest initial = updateRequest("测试用户", 1);
+        initial.setAvatar("https://example.com/avatar.png");
+        initial.setBirthTime(LocalDateTime.of(1990, 1, 2, 3, 4));
+        initial.setRelation("父亲");
+        initial.setRemark("备注");
+        accountService.updateCurrentUser(token, initial);
+
+        UpdateUserRequest cleared = updateRequest("测试用户", 1);
+        cleared.setAvatar("  ");
+        cleared.setRelation("");
+        cleared.setRemark(null);
+        User updated = accountService.updateCurrentUser(token, cleared);
+
+        assertNull(updated.getAvatar());
+        assertNull(updated.getBirthTime());
+        assertNull(updated.getRelation());
+        assertNull(updated.getRemark());
+    }
+
+    @Test
+    void updateCurrentUserRejectsBlankName() {
+        accountService.register(request("13900020003", "secret123"));
+        String token = accountService.login(loginRequest("13900020003", "secret123"));
+        UpdateUserRequest update = updateRequest("   ", 1);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> accountService.updateCurrentUser(token, update));
+        assertEquals("真实姓名不能为空", e.getMessage());
+    }
+
+    @Test
+    void updateCurrentUserRejectsInvalidGender() {
+        accountService.register(request("13900020004", "secret123"));
+        String token = accountService.login(loginRequest("13900020004", "secret123"));
+        UpdateUserRequest update = updateRequest("测试用户", 3);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> accountService.updateCurrentUser(token, update));
+        assertEquals("性别只能为1（男）或2（女）", e.getMessage());
+    }
+
+    @Test
+    void updateCurrentUserRejectsInvalidToken() {
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> accountService.updateCurrentUser("invalid.token.value", updateRequest("测试用户", 1)));
+        assertEquals("token 无效或已过期", e.getMessage());
+    }
+
+    private UpdateUserRequest updateRequest(String name, Integer gender) {
+        UpdateUserRequest request = new UpdateUserRequest();
+        request.setName(name);
+        request.setGender(gender);
+        return request;
     }
 
     private RegisterRequest request(String phone, String password) {

@@ -1,13 +1,13 @@
 # JoyHomeServer 接口文档
 
-- 版本：v1.9（2026-12-23）
+- 版本：v1.10（2026-12-23）
 - 服务名称：JoyHomeServer
 - 默认端口：`8080`（本地调试也可用 `18081`）
 - Base URL（本地）：`http://127.0.0.1:8080`
 - Base URL（远程，示例）：`http://<服务器IP>:8080`
 - 请求/响应数据格式：JSON（`Content-Type: application/json`）
 - 字符编码：UTF-8
-- 注册、登录、成员列表接口无需登录；`/api/auth/me`、`/api/auth/logout`、在线状态 HTTP 接口和 WebSocket 握手都需要 `Authorization: Bearer <token>`；其余接口暂未做全局鉴权
+- 注册、登录、成员列表接口无需登录；`/api/auth/me`、`/api/auth/logout`、`/api/users/me`、在线状态 HTTP 接口和 WebSocket 握手都需要 `Authorization: Bearer <token>`；其余接口暂未做全局鉴权
 
 ---
 
@@ -20,9 +20,10 @@
 | 3 | GET | `/api/auth/me` | 用 JWT 获取当前用户资料 | 是（Bearer token） | 无 | `User` |
 | 4 | POST | `/api/auth/logout` | 退出登录，使当前账号所有 token 失效 | 是（Bearer token） | 无 | `null` |
 | 5 | GET | `/api/users` | 获取所有家庭成员信息 | 否 | 无 | `User[]` |
-| 6 | POST | `/api/presence/heartbeat` | 上报在线心跳，返回当前在线成员 ID 列表（兼容/调试用） | 是（Bearer token） | JSON | `PresenceSnapshot` |
-| 7 | POST | `/api/presence/offline` | 主动下线（兼容/调试用） | 是（Bearer token） | JSON | `null` |
-| 8 | WS | `/api/presence/ws` | 在线状态长连接，实时推送在线成员变化（客户端主用） | 是（握手 Bearer token） | 文本消息 | 文本消息 |
+| 6 | PUT | `/api/users/me` | 修改当前登录成员的资料（含头像） | 是（Bearer token） | JSON | `User` |
+| 7 | POST | `/api/presence/heartbeat` | 上报在线心跳，返回当前在线成员 ID 列表（兼容/调试用） | 是（Bearer token） | JSON | `PresenceSnapshot` |
+| 8 | POST | `/api/presence/offline` | 主动下线（兼容/调试用） | 是（Bearer token） | JSON | `null` |
+| 9 | WS | `/api/presence/ws` | 在线状态长连接，实时推送在线成员变化（客户端主用） | 是（握手 Bearer token） | 文本消息 | 文本消息 |
 
 ---
 
@@ -154,7 +155,7 @@ POST /api/auth/register
 - 手机号唯一，一个手机号只能注册一次；
 - 注册会在**同一个事务**里先创建 `user`（家庭成员资料），再创建 `account`（账号）并回填 `account.user_id`；任一步失败整体回滚，不会留下半条数据；
 - 注册成功后，该成员会出现在 `GET /api/users` 列表中；
-- 注册**不填写头像**，新建成员的 `avatar` 为空（`null`），用户登录后可通过头像修改接口更新（该接口待实现）；
+- 注册**不填写头像**，新建成员的 `avatar` 为空（`null`），用户登录后可通过 `PUT /api/users/me` 更新头像；
 - 注册成功只返回 `code=200, message=success, data=null`，不返回 token 和用户资料；
 - 当前密码为**明文存储**，仅用于开发阶段，生产环境应改为 BCrypt 等加盐哈希。
 
@@ -170,7 +171,7 @@ POST /api/auth/login
 
 **功能说明**
 
-手机号 + 密码登录。校验通过后签发 JWT，接口只返回 token 字符串；用户资料请用该 token 调用 `/api/auth/me` 获取。
+手机号 + 密码登录。校验通过后签发 JWT，并使该账号此前签发的 token 立即失效，接口只返回新 token 字符串；用户资料请用该 token 调用 `/api/auth/me` 获取。
 
 **请求头**
 
@@ -224,6 +225,7 @@ POST /api/auth/login
 **业务说明**
 
 - 不区分“账号不存在”和“密码错误”，统一返回 `手机号或密码错误`，避免账号枚举；
+- 同一账号只允许一个有效登录会话；再次登录会递增 `account.token_version`，使其它设备上的旧 token 立即失效，并关闭该账号的旧在线连接；
 - token 默认有效期 **30 天**（43200 分钟），可通过 `JWT_EXPIRE_MINUTES` 环境变量调整；
 - 当前密码为明文比对，后续应改为 BCrypt；
 - 登录成功只返回 token，不返回用户资料；用 token 调用 `/api/auth/me` 获取姓名、头像等信息。
@@ -336,7 +338,7 @@ POST /api/auth/logout
 - 服务端通过 token 版本号实现退出：退出后旧 token 立即失效；
 - 同一账号**所有设备**上的 token 都会失效；如需只让当前设备退出，需要改用 Redis/数据库 token 黑名单方案；
 - 退出登录会同时清除该成员的在线状态（所有设备立即显示离线）；
-- 对已失效版本的 token 再次调用退出接口不会报错，版本号会继续递增。
+- 已被新登录淘汰的旧 token 不能再调用退出接口；只有当前有效 token 可以退出并递增版本号。
 
 ---
 
@@ -399,7 +401,7 @@ GET /api/users
 | name | string | 姓名 |
 | gender | int | 性别：0-未知，1-男，2-女（注册接口只会写入 1/2） |
 | phone | string / null | 手机号，可为空 |
-| avatar | string / null | 头像 URL，注册后为 `null`，登录后可修改（修改接口待实现） |
+| avatar | string / null | 头像 URL，注册后为 `null`，登录后可通过 `PUT /api/users/me` 修改 |
 | birthTime | string / null | 出生年月日时分，ISO 格式：`yyyy-MM-ddTHH:mm:ss` |
 | relation | string / null | 家庭关系，如父亲/母亲/儿子/女儿 |
 | remark | string / null | 备注 |
@@ -420,7 +422,99 @@ GET /api/users
 
 ---
 
-### 6. 上报在线心跳
+### 6. 修改当前用户资料
+
+**接口地址**
+
+```
+PUT /api/users/me
+```
+
+**功能说明**
+
+修改当前登录账号关联的家庭成员资料，可修改姓名、性别、头像、出生时间、家庭关系和备注，成功后返回更新后的完整资料。本接口为**整体覆盖式**修改：请求体中未传或传 `null` 的可选字段会被清空，客户端应一次性提交完整的资料表单。
+
+**请求头**
+
+| 名称 | 是否必填 | 值 |
+|---|---|---|
+| Content-Type | 是 | `application/json` |
+| Authorization | 是 | `Bearer <token>` |
+
+**请求参数（Body）**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| name | string | 是 | 真实姓名，长度 1–50，前后空格会被去除 |
+| gender | int | 是 | 性别：1-男，2-女（不接受 0 或其它值） |
+| avatar | string | 否 | 头像 URL，长度 ≤ 255；空串或 `null` 表示清除头像 |
+| birthTime | string | 否 | 出生年月日时分，ISO 格式：`yyyy-MM-ddTHH:mm:ss`；`null` 表示清除 |
+| relation | string | 否 | 家庭关系，长度 ≤ 20；空串或 `null` 表示清除 |
+| remark | string | 否 | 备注，长度 ≤ 255；空串或 `null` 表示清除 |
+
+**请求示例**
+
+```json
+{
+  "name": "张伟",
+  "gender": 1,
+  "avatar": "https://cdn.example.com/avatar/1.png",
+  "birthTime": "1985-03-12T07:45:00",
+  "relation": "父亲",
+  "remark": "家庭管理员"
+}
+```
+
+**成功响应**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "id": 1,
+    "name": "张伟",
+    "gender": 1,
+    "phone": "13800001111",
+    "avatar": "https://cdn.example.com/avatar/1.png",
+    "birthTime": "1985-03-12T07:45:00",
+    "relation": "父亲",
+    "remark": "家庭管理员",
+    "createTime": "2026-12-22T17:48:25",
+    "updateTime": "2026-12-23T18:20:00"
+  }
+}
+```
+
+**失败响应**
+
+| 场景 | code | message |
+|---|---|---|
+| 缺少 Authorization 或不是 `Bearer ` 开头 | 401 | 未登录或 token 缺失 |
+| token 格式错误、签名不匹配或已过期 | 401 | token 无效或已过期 |
+| token 对应账号不存在 | 401 | 账号不存在 |
+| token 版本不匹配（已退出登录） | 401 | token 已失效，请重新登录 |
+| 账号未关联家庭成员 | 400 | 账号未关联家庭成员 |
+| name 为空或只有空格 | 400 | 真实姓名不能为空 |
+| name 超过 50 个字符 | 400 | 真实姓名长度不能超过50 |
+| gender 不是 1 或 2 | 400 | 性别只能为1（男）或2（女） |
+| avatar 超过 255 个字符 | 400 | 头像地址长度不能超过255 |
+| relation 超过 20 个字符 | 400 | 家庭关系长度不能超过20 |
+| remark 超过 255 个字符 | 400 | 备注长度不能超过255 |
+| 关联的成员记录不存在 | 404 | 家庭成员不存在 |
+| 请求体不是合法 JSON / 日期格式错误 | 400 | 请求参数格式错误 |
+| 未捕获的服务器异常 | 500 | 服务器内部错误 |
+
+**业务说明**
+
+- 只能修改**自己的**资料，`id` 由 token 解析得出，不能指定修改其他成员；
+- `phone`（手机号）是登录账号，**不可**通过本接口修改；
+- 头像目前只保存 URL 字符串，图片文件的上传/存储接口尚未实现，客户端可先上传到其它对象存储后把 URL 提交到这里；
+- `updateTime` 由数据库自动更新。
+
+---
+
+### 7. 上报在线心跳
 
 **接口地址**
 
@@ -430,7 +524,7 @@ POST /api/presence/heartbeat
 
 **功能说明**
 
-客户端处于前台时定时调用（建议每 15 秒一次）。服务端记录「成员 + 设备」的最后心跳时间，并返回当前在线成员 ID 列表。客户端不需要再单独轮询成员列表来获取在线状态。
+客户端处于前台时定时调用（建议每 2 秒一次）。服务端记录「成员 + 设备」的最后心跳时间，并返回当前在线成员 ID 列表。客户端不需要再单独轮询成员列表来获取在线状态。
 
 **请求头**
 
@@ -471,7 +565,7 @@ POST /api/presence/heartbeat
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | onlineUserIds | long[] | 当前在线成员 ID 列表（与 `GET /api/users` 的 `id` 对应），按 ID 升序 |
-| timeoutSeconds | long | 服务端判定离线的超时秒数，默认 45 |
+| timeoutSeconds | long | 服务端判定离线的超时秒数，默认 5 |
 
 **失败响应**
 
@@ -484,14 +578,14 @@ POST /api/presence/heartbeat
 **业务说明**
 
 - 在线状态保存在服务端内存中（`userId + deviceId → 最后心跳时间`）；
-- 超过 `app.presence.timeout-seconds`（默认 45 秒，可用环境变量 `PRESENCE_TIMEOUT_SECONDS` 调整）没有心跳即视为离线；
-- 同一账号允许多台设备同时在线，任一台有心跳即显示在线；
+- 超过 `app.presence.timeout-seconds`（默认 5 秒，可用环境变量 `PRESENCE_TIMEOUT_SECONDS` 调整）没有心跳即视为离线；
+- 同一账号只保留最近一次登录设备的有效会话；再次登录会让旧设备 token 失效并清除其在线状态；
 - 服务重启后内存状态清空，客户端下一次心跳会自动恢复，无需额外处理；
 - 当前为单实例内存实现，多实例部署时应改为 Redis 等共享存储。
 
 ---
 
-### 7. 主动下线
+### 8. 主动下线
 
 **接口地址**
 
@@ -501,7 +595,7 @@ POST /api/presence/offline
 
 **功能说明**
 
-App 切到后台、锁屏或退出登录时调用，立即移除当前设备的心跳记录，让其他成员尽快看到离线状态。系统杀进程、断网等无法调用该接口的情况，由心跳超时（默认 45 秒）兜底。
+App 切到后台、锁屏或退出登录时调用，立即移除当前设备的心跳记录，让其他成员尽快看到离线状态。系统杀进程、断网等无法调用该接口的情况，由心跳超时（默认 5 秒）兜底。
 
 **请求头**
 
@@ -541,7 +635,7 @@ App 切到后台、锁屏或退出登录时调用，立即移除当前设备的�
 
 ---
 
-### 8. 在线状态长连接（WebSocket）
+### 9. 在线状态长连接（WebSocket）
 
 **接口地址**
 
@@ -598,7 +692,7 @@ wss://<服务器IP>:8080/api/presence/ws?deviceId=<uuid>   （HTTPS 部署时）
 
 **说明**
 
-- 在线状态由连接本身 + 应用层 ping 维护，客户端无需再调用 `/api/presence/heartbeat`；
+- 在线状态优先由 WebSocket 连接 + 应用层 ping 维护；客户端在 WebSocket 建连失败时每 2 秒调用 `/api/presence/heartbeat` 兜底；
 - HTTP 心跳/下线接口保留，方便 curl 调试或其它客户端兼容，状态变化同样会广播给 WebSocket 客户端；
 - 服务端每 500ms 扫描一次超时连接；
 - 在线状态仍为单实例内存实现，多实例部署需要 Redis 等共享广播。
@@ -615,13 +709,13 @@ wss://<服务器IP>:8080/api/presence/ws?deviceId=<uuid>   （HTTPS 部署时）
 | phone | varchar(20) | 手机号，唯一，登录账号 |
 | password | varchar(100) | 密码（当前明文） |
 | user_id | bigint / null | 关联的家庭成员 ID，注册时创建成员并回填 |
-| token_version | int | token 版本号，默认 0，退出登录时 +1 |
+| token_version | int | token 版本号，默认 0，每次登录或退出登录时 +1 |
 | create_time | datetime | 创建时间 |
 | update_time | datetime | 更新时间 |
 
 ### User（家庭成员表 `user`）
 
-字段见上文“获取所有家庭成员”的字段说明；注册接口会写入 name、gender、phone、birth_time、relation、remark，**不写 avatar**（注册后为 `null`，登录后可通过头像修改接口更新）。
+字段见上文“获取所有家庭成员”的字段说明；注册接口会写入 name、gender、phone、birth_time、relation、remark，**不写 avatar**（注册后为 `null`，登录后可通过 `PUT /api/users/me` 更新，该接口也可修改姓名、性别等其它资料，但不支持改 phone）。
 
 ---
 
@@ -671,6 +765,22 @@ curl -X POST http://127.0.0.1:8080/api/auth/logout \
 curl http://127.0.0.1:8080/api/users
 ```
 
+### 修改当前用户资料（curl）
+
+```bash
+curl -X PUT http://127.0.0.1:8080/api/users/me \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <登录返回的 token>' \
+  -d '{
+    "name": "张伟",
+    "gender": 1,
+    "avatar": "https://cdn.example.com/avatar/1.png",
+    "birthTime": "1985-03-12T07:45:00",
+    "relation": "父亲",
+    "remark": "家庭管理员"
+  }'
+```
+
 ### 上报在线心跳（curl）
 
 ```bash
@@ -714,9 +824,9 @@ curl -X POST http://127.0.0.1:8080/api/presence/offline \
 
 以下能力尚未开发，文档中暂不提供：
 
-- 资料编辑（修改姓名、性别、出生时间等）；
-- 头像修改接口（`user` 表已有 `avatar` 字段，用户登录后可修改，接口待实现）；
-- 全局 JWT 鉴权拦截器（目前 `/api/auth/me`、`/api/auth/logout` 和在线状态接口校验 token，其他接口未强制）；
+- 全局 JWT 鉴权拦截器（目前 `/api/auth/me`、`/api/auth/logout`、`/api/users/me` 和在线状态接口校验 token，其他接口未强制）；
+- 手机号修改（涉及账号唯一性校验，需单独设计验证流程）；
+- 头像文件上传/存储（当前 `PUT /api/users/me` 只保存头像 URL 字符串）；
 - 家庭成员的增删改、分页查询；
 - 多实例部署下的在线状态共享/广播（当前为单实例内存 + 本地 WebSocket 连接）。
 
@@ -726,7 +836,7 @@ curl -X POST http://127.0.0.1:8080/api/presence/offline \
 
 **Q：注册成功后有姓名、性别，但没有头像？**
 
-A：注册不填写头像，`user.avatar` 为 `null`；`user` 表已经预留 `avatar` 字段，等登录功能完成后，用户可以通过头像修改接口更新自己的头像（该接口待实现）。
+A：注册不填写头像，`user.avatar` 为 `null`；登录后调用 `PUT /api/users/me`，在请求体的 `avatar` 字段传入头像 URL 即可更新（传空串或 `null` 可清除头像）。
 
 **Q：错误时 HTTP 状态码为什么是 200？**
 
@@ -738,15 +848,15 @@ A：只返回 `code=200, message=success, data=null`。注册接口不返回 tok
 
 **Q：登录返回的 token 怎么用？**
 
-A：登录成功后拿到 `data`（token 字符串），后续请求放到请求头：`Authorization: Bearer <token>`。目前 `/api/auth/me`、`/api/auth/logout`、`/api/presence/*` 以及 WebSocket 握手都会校验 token；其它接口暂未强制校验。
+A：登录成功后拿到 `data`（token 字符串），后续请求放到请求头：`Authorization: Bearer <token>`。目前 `/api/auth/me`、`/api/auth/logout`、`/api/users/me`、`/api/presence/*` 以及 WebSocket 握手都会校验 token；其它接口暂未强制校验。
 
 **Q：在线状态怎么判定？**
 
-A：App 进入前台时与服务端建立 WebSocket 长连接（`/api/presence/ws`），连接建立即在线，断开即离线；服务端在集合变化时立即推送。客户端每 2 秒发送一次 `ping`，服务端 4 秒收不到就判定异常断开（覆盖强杀、断网），并广播给其他客户端。切后台/退出登录会主动发送 `offline` 并关闭连接，通常 1~2 秒内所有人可见。「在线」与 token 是否有效无关，token 只用于识别当前成员身份。
+A：App 进入前台时优先与服务端建立 WebSocket 长连接（`/api/presence/ws`），连接建立即在线，断开即离线；服务端在集合变化时立即推送。客户端每 2 秒发送一次 `ping`，服务端 4 秒收不到就判定异常断开，并广播给其他客户端。如果 WebSocket 受代理或网络限制，客户端会每 2 秒调用 HTTP 心跳接口兜底。切后台/退出登录会主动发送 `offline` 并关闭连接，通常 1~2 秒内所有人可见；无心跳超过 5 秒会判定离线。「在线」与 token 是否有效无关，token 只用于识别当前成员身份。
 
 **Q：token 有效期多久？**
 
-A：默认 **30 天**（43200 分钟），登录一次可以长期保持登录。如需调整，修改环境变量 `JWT_EXPIRE_MINUTES`（单位：分钟）；退出登录会立即让该账号的旧 token 失效。
+A：默认 **30 天**（43200 分钟），登录一次可以长期保持登录。如需调整，修改环境变量 `JWT_EXPIRE_MINUTES`（单位：分钟）；再次登录或退出登录都会立即让该账号的旧 token 失效。
 
 **Q：退出登录后旧 token 还能用吗？**
 

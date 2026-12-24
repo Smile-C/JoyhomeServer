@@ -92,6 +92,7 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
     }
 
     @Override
+    @Transactional
     public String login(LoginRequest request) {
         String phone = request.getPhone() == null ? "" : request.getPhone().trim();
         String password = request.getPassword();
@@ -100,11 +101,23 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
             throw new BusinessException(400, "手机号或密码错误");
         }
 
-        Account account = getOne(Wrappers.<Account>lambdaQuery().eq(Account::getPhone, phone));
+        // 锁住账号行，避免同一账号并发登录时生成相同版本的 token。
+        Account account = getOne(Wrappers.<Account>lambdaQuery()
+                .eq(Account::getPhone, phone)
+                .last("FOR UPDATE"));
         if (account == null || !password.equals(account.getPassword())) {
             throw new BusinessException(400, "手机号或密码错误");
         }
 
+        // 每次登录都递增版本号，淘汰该账号在其它设备上已经签发的 token。
+        int nextTokenVersion = (account.getTokenVersion() == null ? 0 : account.getTokenVersion()) + 1;
+        boolean updated = update(Wrappers.<Account>lambdaUpdate()
+                .eq(Account::getId, account.getId())
+                .set(Account::getTokenVersion, nextTokenVersion));
+        if (!updated) {
+            throw new BusinessException(500, "登录状态更新失败");
+        }
+        account.setTokenVersion(nextTokenVersion);
         return jwtService.generateToken(account);
     }
 
@@ -127,8 +140,53 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
     }
 
     @Override
-    public Long logout(String token) {        // 退出接口不校验版本号：已失效的 token 再次退出不报错，版本继续递增。
-        Account account = requireAccount(token, false);
+    public User updateCurrentUser(String token, UpdateUserRequest request) {
+        Long userId = getCurrentUserId(token);
+
+        String name = request.getName() == null ? "" : request.getName().trim();
+        Integer gender = request.getGender();
+        String avatar = trimToNull(request.getAvatar());
+        String relation = trimToNull(request.getRelation());
+        String remark = trimToNull(request.getRemark());
+
+        if (name.isEmpty()) {
+            throw new BusinessException(400, "真实姓名不能为空");
+        }
+        if (name.length() > 50) {
+            throw new BusinessException(400, "真实姓名长度不能超过50");
+        }
+        if (gender == null || (gender != 1 && gender != 2)) {
+            throw new BusinessException(400, "性别只能为1（男）或2（女）");
+        }
+        if (avatar != null && avatar.length() > 255) {
+            throw new BusinessException(400, "头像地址长度不能超过255");
+        }
+        if (relation != null && relation.length() > 20) {
+            throw new BusinessException(400, "家庭关系长度不能超过20");
+        }
+        if (remark != null && remark.length() > 255) {
+            throw new BusinessException(400, "备注长度不能超过255");
+        }
+
+        // 显式 set 每个字段，保证头像、出生时间等可选字段传 null 时能被清空。
+        boolean updated = userService.update(Wrappers.<User>lambdaUpdate()
+                .eq(User::getId, userId)
+                .set(User::getName, name)
+                .set(User::getGender, gender)
+                .set(User::getAvatar, avatar)
+                .set(User::getBirthTime, request.getBirthTime())
+                .set(User::getRelation, relation)
+                .set(User::getRemark, remark));
+        if (!updated) {
+            throw new BusinessException(404, "家庭成员不存在");
+        }
+        return userService.getById(userId);
+    }
+
+    @Override
+    public Long logout(String token) {
+        // 退出也校验版本号，避免已经被新登录淘汰的旧 token 影响当前会话。
+        Account account = requireAccount(token, true);
         update(Wrappers.<Account>lambdaUpdate()
                 .eq(Account::getId, account.getId())
                 .setSql("token_version = token_version + 1"));

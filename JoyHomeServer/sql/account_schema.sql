@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS `account` (
   `phone`       VARCHAR(20)  NOT NULL COMMENT '手机号（登录账号）',
   `password`    VARCHAR(100) NOT NULL COMMENT '密码（当前明文，后续改 BCrypt）',
   `user_id`     BIGINT       NULL COMMENT '关联的家庭成员ID',
-  `token_version` INT        NOT NULL DEFAULT 0 COMMENT 'token版本，退出登录时递增',
+  `token_version` INT        NOT NULL DEFAULT 0 COMMENT 'token版本，每次登录或退出登录时递增',
   `create_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
