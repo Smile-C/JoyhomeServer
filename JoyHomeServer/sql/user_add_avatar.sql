@@ -2,4 +2,4 @@
 USE `JoyHome`;
 
 ALTER TABLE `user`
-  ADD COLUMN `avatar` VARCHAR(255) NULL COMMENT '头像URL' AFTER `phone`;
+  ADD COLUMN `avatar` VARCHAR(255) NULL COMMENT '服务端头像访问地址' AFTER `phone`;

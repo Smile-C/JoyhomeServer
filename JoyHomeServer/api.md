@@ -1,13 +1,13 @@
 # JoyHomeServer 接口文档
 
-- 版本：v1.10（2026-12-23）
+- 版本：v1.13（2026-12-24）
 - 服务名称：JoyHomeServer
 - 默认端口：`8080`（本地调试也可用 `18081`）
 - Base URL（本地）：`http://127.0.0.1:8080`
 - Base URL（远程，示例）：`http://<服务器IP>:8080`
 - 请求/响应数据格式：JSON（`Content-Type: application/json`）
 - 字符编码：UTF-8
-- 注册、登录、成员列表接口无需登录；`/api/auth/me`、`/api/auth/logout`、`/api/users/me`、在线状态 HTTP 接口和 WebSocket 握手都需要 `Authorization: Bearer <token>`；其余接口暂未做全局鉴权
+- 注册、登录接口无需登录；成员列表、家庭空间、邀请、`/api/auth/me`、`/api/auth/logout`、`/api/users/me`、`/api/users/me/avatar`、在线状态 HTTP 接口和 WebSocket 握手都需要 `Authorization: Bearer <token>`。
 
 ---
 
@@ -18,12 +18,36 @@
 | 1 | POST | `/api/auth/register` | 完整注册（姓名、性别、手机号、密码等），只返回成功状态 | 否 | JSON | `null` |
 | 2 | POST | `/api/auth/login` | 手机号 + 密码登录，返回 token 字符串 | 否 | JSON | `String`（token） |
 | 3 | GET | `/api/auth/me` | 用 JWT 获取当前用户资料 | 是（Bearer token） | 无 | `User` |
-| 4 | POST | `/api/auth/logout` | 退出登录，使当前账号所有 token 失效 | 是（Bearer token） | 无 | `null` |
-| 5 | GET | `/api/users` | 获取所有家庭成员信息 | 否 | 无 | `User[]` |
-| 6 | PUT | `/api/users/me` | 修改当前登录成员的资料（含头像） | 是（Bearer token） | JSON | `User` |
-| 7 | POST | `/api/presence/heartbeat` | 上报在线心跳，返回当前在线成员 ID 列表（兼容/调试用） | 是（Bearer token） | JSON | `PresenceSnapshot` |
-| 8 | POST | `/api/presence/offline` | 主动下线（兼容/调试用） | 是（Bearer token） | JSON | `null` |
-| 9 | WS | `/api/presence/ws` | 在线状态长连接，实时推送在线成员变化（客户端主用） | 是（握手 Bearer token） | 文本消息 | 文本消息 |
+| 4 | GET | `/api/auth/ip-location` | 获取当前设备 IP 属地 | 是（Bearer token） | 无 | `IpLocation` |
+| 5 | POST | `/api/auth/logout` | 退出登录，使当前账号所有 token 失效 | 是（Bearer token） | 无 | `null` |
+| 6 | GET | `/api/users` | 获取当前家庭成员信息 | 是（Bearer token） | 无 | `User[]` |
+| 7 | PUT | `/api/users/me` | 修改当前登录成员的资料 | 是（Bearer token） | JSON | `User` |
+| 8 | POST | `/api/users/me/avatar` | 上传当前登录成员的头像图片 | 是（Bearer token） | multipart 文件 | `String`（头像地址） |
+| 9 | POST | `/api/presence/heartbeat` | 上报在线心跳，返回当前在线成员 ID 列表（兼容/调试用） | 是（Bearer token） | JSON | `PresenceSnapshot` |
+| 10 | POST | `/api/presence/offline` | 主动下线（兼容/调试用） | 是（Bearer token） | JSON | `null` |
+| 11 | WS | `/api/presence/ws` | 在线状态长连接，实时推送在线成员变化（客户端主用） | 是（握手 Bearer token） | 文本消息 | 文本消息 |
+| 12 | GET | `/api/family/me` | 获取当前家庭空间、成员和关系 | 是（Bearer token） | 无 | `FamilyOverview` |
+| 13 | POST | `/api/family` | 创建家庭空间；已有家庭时返回已有空间 | 是（Bearer token） | JSON | `FamilyOverview` |
+| 14 | POST | `/api/family/invitations` | 生成 7 天有效的邀请码 | 是（Bearer token） | JSON | `FamilyInvitation` |
+| 15 | POST | `/api/family/invitations/{code}/accept` | 使用邀请码加入家庭并建立双向关系 | 是（Bearer token） | 无 | `null` |
+| 16 | GET | `/api/family/invitations/pending` | 获取当前账号待确认的家庭邀请 | 是（Bearer token） | 无 | `FamilyInvitation[]` |
+| 17 | PUT | `/api/family/relationships/{targetUserId}` | 修改当前账号与指定家庭成员的关系，并同步更新反向关系 | 是（Bearer token） | JSON | `null` |
+
+创建邀请码时，`relationToInviter` 从邀请人的角度填写。例如邀请父亲时填写 `父亲`，含义是“对方是我的父亲”；对方确认后，邀请人看到对方是“父亲”，对方看到邀请人是“儿子”或“女儿”。
+
+`GET /api/family/me` 返回的 `FamilyOverview` 还包含 `currentUserId` 和 `relationships` 字段。`relationships` 是家庭关系图的有向边列表，客户端可据此将父辈放在上方、子辈放在下方。
+
+### 修改家庭关系
+
+```http
+PUT /api/family/relationships/123
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"relation":"父亲"}
+```
+
+接口会保存当前账号到目标成员的关系，同时根据当前账号性别写入目标成员看到的反向关系。
 
 ---
 
@@ -90,6 +114,7 @@ POST /api/auth/register
 | birthTime | string | 否 | 出生年月日时分，ISO 格式：`yyyy-MM-ddTHH:mm:ss`，如 `1985-03-12T07:45:00` |
 | relation | string | 否 | 家庭关系，如父亲/母亲/儿子/女儿，长度 ≤ 20；空串按未填处理 |
 | remark | string | 否 | 备注，长度 ≤ 255；空串按未填处理 |
+| inviteCode | string | 否 | 家人提供的邀请码；填写后会形成待确认邀请，登录后在家庭页确认加入 |
 
 **请求示例**
 
@@ -154,7 +179,7 @@ POST /api/auth/register
 
 - 手机号唯一，一个手机号只能注册一次；
 - 注册会在**同一个事务**里先创建 `user`（家庭成员资料），再创建 `account`（账号）并回填 `account.user_id`；任一步失败整体回滚，不会留下半条数据；
-- 注册成功后，该成员会出现在 `GET /api/users` 列表中；
+- 注册成功后，该成员会出现在自己的默认家庭中；填写邀请码时会先形成待确认邀请，确认后加入邀请人的家庭；
 - 注册**不填写头像**，新建成员的 `avatar` 为空（`null`），用户登录后可通过 `PUT /api/users/me` 更新头像；
 - 注册成功只返回 `code=200, message=success, data=null`，不返回 token 和用户资料；
 - 当前密码为**明文存储**，仅用于开发阶段，生产环境应改为 BCrypt 等加盐哈希。
@@ -293,7 +318,33 @@ GET /api/auth/me
 
 ---
 
-### 4. 退出登录
+### 4. 获取当前设备 IP 属地
+
+**接口地址**
+
+```
+GET /api/auth/ip-location
+```
+
+接口从当前请求中读取设备 IP。局域网或回环地址返回 `局域网`；公网城市需要部署本地 GeoIP 数据库或接入经授权的地理服务，当前未向第三方发送 IP。
+
+**成功响应**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": {
+    "ip": "172.20.10.3",
+    "city": "",
+    "displayName": "局域网"
+  }
+}
+```
+
+---
+
+### 5. 退出登录
 
 **接口地址**
 
@@ -342,7 +393,7 @@ POST /api/auth/logout
 
 ---
 
-### 5. 获取所有家庭成员
+### 5. 获取当前家庭成员
 
 **接口地址**
 
@@ -352,11 +403,11 @@ GET /api/users
 
 **功能说明**
 
-查询 `user` 表中的全部家庭成员信息（按数据库默认顺序返回，未做分页和排序）。
+根据当前账号所属家庭返回成员信息；需要在请求头携带当前有效 token。
 
 **请求参数**
 
-无（不需要请求体、不需要 token）。
+无请求体；需要 `Authorization: Bearer <token>`。
 
 **成功响应**
 
@@ -401,7 +452,7 @@ GET /api/users
 | name | string | 姓名 |
 | gender | int | 性别：0-未知，1-男，2-女（注册接口只会写入 1/2） |
 | phone | string / null | 手机号，可为空 |
-| avatar | string / null | 头像 URL，注册后为 `null`，登录后可通过 `PUT /api/users/me` 修改 |
+| avatar | string / null | 服务端生成的头像访问地址；通过 `POST /api/users/me/avatar` 上传图片 |
 | birthTime | string / null | 出生年月日时分，ISO 格式：`yyyy-MM-ddTHH:mm:ss` |
 | relation | string / null | 家庭关系，如父亲/母亲/儿子/女儿 |
 | remark | string / null | 备注 |
@@ -447,7 +498,7 @@ PUT /api/users/me
 |---|---|---|---|
 | name | string | 是 | 真实姓名，长度 1–50，前后空格会被去除 |
 | gender | int | 是 | 性别：1-男，2-女（不接受 0 或其它值） |
-| avatar | string | 否 | 头像 URL，长度 ≤ 255；空串或 `null` 表示清除头像 |
+| avatar | string | 否 | 服务端生成的头像访问地址；图片请先通过 `POST /api/users/me/avatar` 上传 |
 | birthTime | string | 否 | 出生年月日时分，ISO 格式：`yyyy-MM-ddTHH:mm:ss`；`null` 表示清除 |
 | relation | string | 否 | 家庭关系，长度 ≤ 20；空串或 `null` 表示清除 |
 | remark | string | 否 | 备注，长度 ≤ 255；空串或 `null` 表示清除 |
@@ -509,12 +560,51 @@ PUT /api/users/me
 
 - 只能修改**自己的**资料，`id` 由 token 解析得出，不能指定修改其他成员；
 - `phone`（手机号）是登录账号，**不可**通过本接口修改；
-- 头像目前只保存 URL 字符串，图片文件的上传/存储接口尚未实现，客户端可先上传到其它对象存储后把 URL 提交到这里；
+- 头像图片通过 `POST /api/users/me/avatar` 上传，服务端保存文件并返回地址；`PUT /api/users/me` 只接收该地址用于整体保存资料；
 - `updateTime` 由数据库自动更新。
 
 ---
 
-### 7. 上报在线心跳
+### 7. 上传当前用户头像
+
+**接口地址**
+
+```
+POST /api/users/me/avatar
+```
+
+**功能说明**
+
+客户端选择图片后以 multipart 文件上传。服务端限制单张图片最大 5MB，支持 JPG、PNG、WEBP、GIF；图片会被保存到服务端头像目录，文件名由服务端随机生成，数据库只保存访问地址。
+
+**请求头**
+
+| 名称 | 是否必填 | 值 |
+|---|---|---|
+| Authorization | 是 | `Bearer <token>` |
+| Content-Type | 是 | `multipart/form-data` |
+
+**表单字段**
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| file | file | 是 | JPG、PNG、WEBP 或 GIF 图片，最大 5MB |
+
+**成功响应**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": "http://<服务器IP>:8080/api/users/avatar/<随机文件名>.jpg"
+}
+```
+
+上传成功后服务端会直接更新当前用户的 `avatar` 字段，客户端不需要手动填写 URL。再次上传会删除旧头像文件。
+
+---
+
+### 8. 上报在线心跳
 
 **接口地址**
 
@@ -585,7 +675,7 @@ POST /api/presence/heartbeat
 
 ---
 
-### 8. 主动下线
+### 9. 主动下线
 
 **接口地址**
 
@@ -635,7 +725,7 @@ App 切到后台、锁屏或退出登录时调用，立即移除当前设备的�
 
 ---
 
-### 9. 在线状态长连接（WebSocket）
+### 10. 在线状态长连接（WebSocket）
 
 **接口地址**
 
@@ -824,10 +914,9 @@ curl -X POST http://127.0.0.1:8080/api/presence/offline \
 
 以下能力尚未开发，文档中暂不提供：
 
-- 全局 JWT 鉴权拦截器（目前 `/api/auth/me`、`/api/auth/logout`、`/api/users/me` 和在线状态接口校验 token，其他接口未强制）；
+- 族谱关系的解除和拖拽式图形编辑；
 - 手机号修改（涉及账号唯一性校验，需单独设计验证流程）；
-- 头像文件上传/存储（当前 `PUT /api/users/me` 只保存头像 URL 字符串）；
-- 家庭成员的增删改、分页查询；
+- 家庭空间的切换和多家庭选择器；
 - 多实例部署下的在线状态共享/广播（当前为单实例内存 + 本地 WebSocket 连接）。
 
 ---
@@ -836,7 +925,7 @@ curl -X POST http://127.0.0.1:8080/api/presence/offline \
 
 **Q：注册成功后有姓名、性别，但没有头像？**
 
-A：注册不填写头像，`user.avatar` 为 `null`；登录后调用 `PUT /api/users/me`，在请求体的 `avatar` 字段传入头像 URL 即可更新（传空串或 `null` 可清除头像）。
+A：注册不填写头像，`user.avatar` 为 `null`；登录后在客户端编辑资料页选择图片，客户端会调用 `POST /api/users/me/avatar` 上传，服务端保存图片并返回头像地址。
 
 **Q：错误时 HTTP 状态码为什么是 200？**
 
@@ -848,7 +937,7 @@ A：只返回 `code=200, message=success, data=null`。注册接口不返回 tok
 
 **Q：登录返回的 token 怎么用？**
 
-A：登录成功后拿到 `data`（token 字符串），后续请求放到请求头：`Authorization: Bearer <token>`。目前 `/api/auth/me`、`/api/auth/logout`、`/api/users/me`、`/api/presence/*` 以及 WebSocket 握手都会校验 token；其它接口暂未强制校验。
+A：登录成功后拿到 `data`（token 字符串），后续请求放到请求头：`Authorization: Bearer <token>`。家庭空间、成员列表、邀请、资料和在线状态接口都会校验 token。
 
 **Q：在线状态怎么判定？**
 

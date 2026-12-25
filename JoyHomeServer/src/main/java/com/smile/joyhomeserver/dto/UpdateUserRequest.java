@@ -18,7 +18,7 @@ public class UpdateUserRequest {
     private Integer gender;
 
     /**
-     * 头像 URL，可选，传空串或 null 表示清除头像。
+     * 服务端头像地址，可选，传空串或 null 表示清除头像；图片通过上传接口提交。
      */
     private String avatar;
 

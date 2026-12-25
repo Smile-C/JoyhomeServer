@@ -34,7 +34,7 @@ public class User {
     private String phone;
 
     /**
-     * 头像 URL，注册时不填写，登录后可修改。
+     * 头像访问地址，由服务端上传接口生成。
      */
     private String avatar;
 

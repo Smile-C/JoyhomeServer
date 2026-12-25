@@ -10,6 +10,7 @@ import com.smile.joyhomeserver.entity.Account;
 import com.smile.joyhomeserver.entity.User;
 import com.smile.joyhomeserver.mapper.AccountMapper;
 import com.smile.joyhomeserver.service.AccountService;
+import com.smile.joyhomeserver.service.FamilyService;
 import com.smile.joyhomeserver.service.JwtService;
 import com.smile.joyhomeserver.service.UserService;
 import io.jsonwebtoken.JwtException;
@@ -28,9 +29,13 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
 
     private final UserService userService;
 
-    public AccountServiceImpl(JwtService jwtService, UserService userService) {
+    private final FamilyService familyService;
+
+    public AccountServiceImpl(JwtService jwtService, UserService userService,
+                              FamilyService familyService) {
         this.jwtService = jwtService;
         this.userService = userService;
+        this.familyService = familyService;
     }
 
     @Override
@@ -70,6 +75,12 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
             throw new BusinessException(400, "手机号已注册");
         }
 
+        String inviteCode = trimToNull(request.getInviteCode());
+        if (inviteCode != null) {
+            // 先校验邀请码，避免邀请码错误却创建出无法加入家庭的账号。
+            familyService.validateInvitation(inviteCode);
+        }
+
         User user = new User();
         user.setName(name);
         user.setGender(gender);
@@ -88,6 +99,10 @@ public class AccountServiceImpl extends ServiceImpl<AccountMapper, Account> impl
             save(account);
         } catch (DuplicateKeyException e) {
             throw new BusinessException(400, "手机号已注册");
+        }
+        if (inviteCode != null) {
+            // 注册只认领邀请码，加入家庭前仍需用户在族谱页明确确认。
+            familyService.claimInvitationForUser(inviteCode, user.getId());
         }
     }
 

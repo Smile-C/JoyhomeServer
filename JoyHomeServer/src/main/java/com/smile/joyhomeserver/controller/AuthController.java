@@ -3,10 +3,13 @@ package com.smile.joyhomeserver.controller;
 import com.smile.joyhomeserver.common.AuthHeader;
 import com.smile.joyhomeserver.common.Result;
 import com.smile.joyhomeserver.dto.LoginRequest;
+import com.smile.joyhomeserver.dto.IpLocation;
 import com.smile.joyhomeserver.dto.RegisterRequest;
 import com.smile.joyhomeserver.entity.User;
 import com.smile.joyhomeserver.service.AccountService;
 import com.smile.joyhomeserver.service.PresenceService;
+import com.smile.joyhomeserver.service.IpLocationService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.smile.joyhomeserver.websocket.PresenceWebSocketHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,11 +28,15 @@ public class AuthController {
 
     private final PresenceWebSocketHandler presenceWebSocketHandler;
 
+    private final IpLocationService ipLocationService;
+
     public AuthController(AccountService accountService, PresenceService presenceService,
-                          PresenceWebSocketHandler presenceWebSocketHandler) {
+                          PresenceWebSocketHandler presenceWebSocketHandler,
+                          IpLocationService ipLocationService) {
         this.accountService = accountService;
         this.presenceService = presenceService;
         this.presenceWebSocketHandler = presenceWebSocketHandler;
+        this.ipLocationService = ipLocationService;
     }
 
     /**
@@ -64,6 +71,20 @@ public class AuthController {
     public Result<User> me(@RequestHeader(value = "Authorization", required = false) String authorization) {
         String token = AuthHeader.extractBearer(authorization);
         return Result.success(accountService.getCurrentUser(token));
+    }
+
+    /** 获取当前设备的 IP 属地。局域网地址返回“局域网”。 */
+    @GetMapping("/ip-location")
+    public Result<IpLocation> ipLocation(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            HttpServletRequest request) {
+        accountService.getCurrentUser(AuthHeader.extractBearer(authorization));
+        String forwarded = request.getHeader("X-Forwarded-For");
+        String realIp = request.getHeader("X-Real-IP");
+        String ip = forwarded != null && !forwarded.isBlank()
+                ? forwarded.split(",")[0].trim()
+                : (realIp == null || realIp.isBlank() ? request.getRemoteAddr() : realIp);
+        return Result.success(ipLocationService.lookup(ip));
     }
 
     /**

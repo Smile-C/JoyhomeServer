@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS `user` (
   `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '姓名',
   `gender` tinyint NOT NULL DEFAULT '0' COMMENT '性别：0-未知，1-男，2-女',
   `phone` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '手机号',
-  `avatar` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '头像URL',
+  `avatar` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '服务端头像访问地址',
   `birth_time` datetime DEFAULT NULL COMMENT '出生年月日时分',
   `relation` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '家庭关系，如父亲/母亲/儿子/女儿',
   `remark` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
@@ -36,3 +36,5 @@ CREATE TABLE IF NOT EXISTS `account` (
   UNIQUE KEY `uk_phone` (`phone`),
   UNIQUE KEY `uk_user_id` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='账号表';
+
+-- 家庭空间表请在本脚本完成后执行：sql/family_schema.sql

@@ -42,6 +42,9 @@ public class RegisterRequest {
      */
     private String remark;
 
+    /** 可选，注册后直接加入指定家庭。 */
+    private String inviteCode;
+
     public String getName() {
         return name;
     }
@@ -96,5 +99,13 @@ public class RegisterRequest {
 
     public void setRemark(String remark) {
         this.remark = remark;
+    }
+
+    public String getInviteCode() {
+        return inviteCode;
+    }
+
+    public void setInviteCode(String inviteCode) {
+        this.inviteCode = inviteCode;
     }
 }
